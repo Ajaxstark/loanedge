@@ -4,6 +4,7 @@ import Sidebar from '../components/Sidebar';
 import api from '../api/axios';
 import { formatCurrency, formatDate } from '../utils/format';
 import { EMI_STATUS } from '../constants/status';
+import { Loader, EmptyState, Toast, SummaryCard } from '../components/ui';
 
 /* ============================================================
  * Helpers
@@ -33,17 +34,6 @@ function StatusBadge({ status }) {
   );
 }
 
-function SummaryItem({ label, value, color = 'text-slate-900' }) {
-  return (
-    <div>
-      <p className="text-[10px] font-semibold uppercase tracking-[0.09em] text-slate-400">
-        {label}
-      </p>
-      <p className={`mt-1 text-lg font-semibold ${color}`}>{value}</p>
-    </div>
-  );
-}
-
 /* ============================================================
  * EMI Page
  * ============================================================ */
@@ -55,7 +45,12 @@ function Emi() {
   const [loanInfo, setLoanInfo] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+
+  const [toast, setToast] = useState({
+    open: false,
+    type: 'success',
+    message: '',
+  });
 
   const [disbursedLoans, setDisbursedLoans] = useState([]);
   const [queueLoading, setQueueLoading] = useState(false);
@@ -76,6 +71,10 @@ function Emi() {
   });
   const [formError, setFormError] = useState('');
   const [savingPayment, setSavingPayment] = useState(false);
+
+  const showToast = (type, message) => {
+    setToast({ open: true, type, message });
+  };
 
   /* ------------------------------------------------------------
    * Fetch: EMI schedule for specific loan
@@ -170,22 +169,22 @@ function Emi() {
   }, [schedule, statusFilter, searchQuery]);
 
   /* ------------------------------------------------------------
-   * Summary
+   * Summary — FIXED: partial payments included in paid amount
    * ------------------------------------------------------------ */
   const summary = useMemo(() => {
     const safeSchedule = Array.isArray(schedule) ? schedule : [];
 
     const total = safeSchedule.length;
     const paid = safeSchedule.filter((s) => s.status === 'paid').length;
+    const partial = safeSchedule.filter((s) => s.status === 'partial').length;
     const pending = safeSchedule.filter((s) => s.status === 'pending').length;
     const overdue = safeSchedule.filter((s) => s.status === 'overdue').length;
 
-    const totalPaidAmount = safeSchedule
-      .filter((s) => s.status === 'paid')
-      .reduce(
-        (sum, s) => sum + Number(s.paid_amount || s.emi_amount || 0),
-        0
-      );
+    // ✅ FIXED: 'paid' + 'partial' dono ka paid_amount sum karo
+    const totalPaidAmount = safeSchedule.reduce(
+      (sum, s) => sum + Number(s.paid_amount || 0),
+      0
+    );
 
     const totalPayable = safeSchedule.reduce(
       (sum, s) => sum + Number(s.emi_amount || 0),
@@ -200,6 +199,7 @@ function Emi() {
     return {
       total,
       paid,
+      partial,
       pending,
       overdue,
       totalPaidAmount,
@@ -217,11 +217,10 @@ function Emi() {
 
     setGenerating(true);
     setError('');
-    setSuccess('');
 
     try {
       await api.post(`/emi/generate/${loanId}`);
-      setSuccess('EMI schedule generated successfully.');
+      showToast('success', 'EMI schedule generated successfully.');
       await fetchSchedule();
     } catch (err) {
       console.error('EMI generate error:', err);
@@ -232,19 +231,22 @@ function Emi() {
   };
 
   /* ------------------------------------------------------------
-   * Payment drawer
+   * Payment drawer — FIXED: pre-fill remaining amount
    * ------------------------------------------------------------ */
   const openPayDrawer = (emi) => {
+    const alreadyPaid = Number(emi.paid_amount || 0);
+    const emiAmount = Number(emi.emi_amount || 0);
+    const remaining = Math.max(emiAmount - alreadyPaid, 0);
+
     setPayingEmi(emi);
     setPaymentForm({
-      paid_amount: emi.emi_amount || '',
+      paid_amount: remaining.toFixed(2),
       payment_method: 'cash',
       payment_reference: '',
       paid_at: new Date().toISOString().split('T')[0],
       remarks: '',
     });
     setFormError('');
-    setSuccess('');
     setPayDrawerOpen(true);
   };
 
@@ -256,7 +258,7 @@ function Emi() {
   };
 
   /* ------------------------------------------------------------
-   * Handle Payment — FIXED: 'amount' and 'paid_date' sent
+   * Handle Payment — FIXED: 'amount' and 'paid_date'
    * ------------------------------------------------------------ */
   const handlePay = async (event) => {
     event.preventDefault();
@@ -274,8 +276,9 @@ function Emi() {
         remarks: paymentForm.remarks,
       });
 
-      setSuccess(
-        `Installment #${payingEmi.installment_number} marked as paid.`
+      showToast(
+        'success',
+        `Installment #${payingEmi.installment_number} payment recorded.`
       );
       setPayDrawerOpen(false);
       setPayingEmi(null);
@@ -379,21 +382,6 @@ function Emi() {
         </header>
 
         <div className="p-8">
-          {success && (
-            <div className="mb-5 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-700">
-              <svg
-                className="h-4 w-4"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <path d="m5 12 4 4L19 6" />
-              </svg>
-              {success}
-            </div>
-          )}
-
           {error && (
             <div className="mb-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
               {error}
@@ -419,17 +407,12 @@ function Emi() {
               </div>
 
               {queueLoading ? (
-                <div className="flex min-h-[300px] flex-col items-center justify-center">
-                  <div className="h-7 w-7 animate-spin rounded-full border-[3px] border-blue-100 border-t-blue-600" />
-                  <p className="mt-3 text-xs text-slate-500">
-                    Loading disbursed loans...
-                  </p>
-                </div>
+                <Loader message="Loading disbursed loans..." />
               ) : disbursedLoans.length === 0 ? (
-                <div className="flex min-h-[300px] flex-col items-center justify-center px-6 text-center">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-slate-200 bg-slate-50">
+                <EmptyState
+                  icon={(props) => (
                     <svg
-                      className="h-6 w-6 text-slate-400"
+                      {...props}
                       viewBox="0 0 24 24"
                       fill="none"
                       stroke="currentColor"
@@ -440,22 +423,19 @@ function Emi() {
                       <line x1="8" y1="2" x2="8" y2="6" />
                       <line x1="3" y1="10" x2="21" y2="10" />
                     </svg>
-                  </div>
-                  <h3 className="mt-4 text-sm font-semibold text-slate-900">
-                    No disbursed loans
-                  </h3>
-                  <p className="mt-1 max-w-sm text-xs leading-5 text-slate-500">
-                    Disburse a sanctioned loan first, then come back to
-                    generate its EMI schedule.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/loans')}
-                    className="mt-5 text-xs font-semibold text-blue-700 hover:text-blue-800"
-                  >
-                    Go to Loans →
-                  </button>
-                </div>
+                  )}
+                  title="No disbursed loans"
+                  description="Disburse a sanctioned loan first, then come back to generate its EMI schedule."
+                  action={
+                    <button
+                      type="button"
+                      onClick={() => navigate('/loans')}
+                      className="text-xs font-semibold text-blue-700 hover:text-blue-800"
+                    >
+                      Go to Loans →
+                    </button>
+                  }
+                />
               ) : (
                 <div className="divide-y divide-slate-100">
                   {disbursedLoans.map((loan) => (
@@ -515,6 +495,7 @@ function Emi() {
           {/* ============ SPECIFIC LOAN VIEW ============ */}
           {loanId && (
             <>
+              {/* Loan Info Card */}
               {loanInfo && (
                 <section className="mb-6 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
                   <div className="border-b border-slate-100 bg-slate-50/60 px-6 py-3">
@@ -563,6 +544,7 @@ function Emi() {
                 </section>
               )}
 
+              {/* Repayment Progress */}
               {!loading && schedule.length > 0 && (
                 <section className="mb-6 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
                   <div className="border-b border-slate-100 px-6 py-4">
@@ -628,40 +610,54 @@ function Emi() {
                 </section>
               )}
 
+              {/* Summary Cards */}
               {!loading && schedule.length > 0 && (
-                <section className="mb-6 rounded-xl border border-slate-200 bg-white px-6 py-5 shadow-sm">
-                  <div className="grid grid-cols-2 gap-y-5 sm:grid-cols-4 sm:divide-x sm:divide-slate-100">
-                    <div className="sm:pr-6">
-                      <SummaryItem
-                        label="Total installments"
-                        value={summary.total}
-                      />
-                    </div>
-                    <div className="sm:px-6">
-                      <SummaryItem
-                        label="Paid"
-                        value={summary.paid}
-                        color="text-emerald-700"
-                      />
-                    </div>
-                    <div className="sm:px-6">
-                      <SummaryItem
-                        label="Pending"
-                        value={summary.pending}
-                        color="text-amber-700"
-                      />
-                    </div>
-                    <div className="sm:pl-6">
-                      <SummaryItem
-                        label="Overdue"
-                        value={summary.overdue}
-                        color="text-red-700"
-                      />
-                    </div>
-                  </div>
+                <section className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-5">
+                  <SummaryCard
+                    label="Total"
+                    value={summary.total}
+                    helper="Installments"
+                  />
+
+                  <SummaryCard
+                    label="Paid"
+                    value={summary.paid}
+                    color="text-emerald-700"
+                    helper="Full payments"
+                    iconBg="bg-emerald-50"
+                    iconColor="text-emerald-600"
+                  />
+
+                  <SummaryCard
+                    label="Partial"
+                    value={summary.partial}
+                    color="text-blue-700"
+                    helper="Partially paid"
+                    iconBg="bg-blue-50"
+                    iconColor="text-blue-600"
+                  />
+
+                  <SummaryCard
+                    label="Pending"
+                    value={summary.pending}
+                    color="text-amber-700"
+                    helper="Not yet paid"
+                    iconBg="bg-amber-50"
+                    iconColor="text-amber-600"
+                  />
+
+                  <SummaryCard
+                    label="Overdue"
+                    value={summary.overdue}
+                    color="text-red-700"
+                    helper="Past due date"
+                    iconBg="bg-red-50"
+                    iconColor="text-red-600"
+                  />
                 </section>
               )}
 
+              {/* Installment Table */}
               <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
                 <div className="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 xl:flex-row xl:items-center xl:justify-between">
                   <div>
@@ -704,17 +700,12 @@ function Emi() {
                 </div>
 
                 {loading ? (
-                  <div className="flex min-h-[340px] flex-col items-center justify-center">
-                    <div className="h-7 w-7 animate-spin rounded-full border-[3px] border-blue-100 border-t-blue-600" />
-                    <p className="mt-3 text-xs text-slate-500">
-                      Loading EMI schedule...
-                    </p>
-                  </div>
+                  <Loader message="Loading EMI schedule..." />
                 ) : filteredSchedule.length === 0 ? (
-                  <div className="flex min-h-[340px] flex-col items-center justify-center px-6 text-center">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-blue-100 bg-blue-50">
+                  <EmptyState
+                    icon={(props) => (
                       <svg
-                        className="h-6 w-6 text-blue-600"
+                        {...props}
                         viewBox="0 0 24 24"
                         fill="none"
                         stroke="currentColor"
@@ -725,33 +716,33 @@ function Emi() {
                         <line x1="8" y1="2" x2="8" y2="6" />
                         <line x1="3" y1="10" x2="21" y2="10" />
                       </svg>
-                    </div>
-
-                    <h3 className="mt-4 text-sm font-semibold text-slate-900">
-                      {hasFilters
-                        ? 'No installments match these filters'
-                        : 'No EMI schedule yet'}
-                    </h3>
-
-                    <p className="mt-1 max-w-sm text-xs leading-5 text-slate-500">
-                      {hasFilters
-                        ? 'Change your filters to view other installments.'
-                        : 'Generate the EMI schedule to create the repayment plan for this loan.'}
-                    </p>
-
-                    {!hasFilters && schedule.length === 0 && (
-                      <button
-                        type="button"
-                        onClick={handleGenerate}
-                        disabled={generating}
-                        className="mt-5 text-xs font-semibold text-blue-700 hover:text-blue-800"
-                      >
-                        {generating
-                          ? 'Generating...'
-                          : 'Generate schedule →'}
-                      </button>
                     )}
-                  </div>
+                    title={
+                      hasFilters
+                        ? 'No installments match these filters'
+                        : 'No EMI schedule yet'
+                    }
+                    description={
+                      hasFilters
+                        ? 'Change your filters to view other installments.'
+                        : 'Generate the EMI schedule to create the repayment plan for this loan.'
+                    }
+                    action={
+                      !hasFilters &&
+                      schedule.length === 0 && (
+                        <button
+                          type="button"
+                          onClick={handleGenerate}
+                          disabled={generating}
+                          className="text-xs font-semibold text-blue-700 hover:text-blue-800"
+                        >
+                          {generating
+                            ? 'Generating...'
+                            : 'Generate schedule →'}
+                        </button>
+                      )
+                    }
+                  />
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full min-w-[900px] text-left">
@@ -821,10 +812,14 @@ function Emi() {
                                 >
                                   {actionLoadingId === item.id
                                     ? 'Recording...'
-                                    : 'Record payment'}
+                                    : item.status === 'partial'
+                                      ? 'Pay remaining'
+                                      : 'Record payment'}
                                 </button>
                               ) : (
-                                <span className="text-xs text-slate-400">—</span>
+                                <span className="text-xs text-slate-400">
+                                  —
+                                </span>
                               )}
                             </td>
                           </tr>
@@ -839,6 +834,7 @@ function Emi() {
         </div>
       </main>
 
+      {/* Backdrop */}
       {payDrawerOpen && (
         <div
           className="fixed inset-0 z-40 bg-slate-950/30 backdrop-blur-[1px]"
@@ -846,6 +842,7 @@ function Emi() {
         />
       )}
 
+      {/* Payment drawer */}
       <aside
         className={`fixed right-0 top-0 z-50 h-full w-full max-w-[520px] transform bg-white shadow-[-20px_0_50px_-30px_rgba(15,23,42,0.35)] transition-transform duration-300 ${
           payDrawerOpen ? 'translate-x-0' : 'translate-x-full'
@@ -913,6 +910,30 @@ function Emi() {
                     </p>
                   </div>
                 </div>
+
+                {Number(payingEmi.paid_amount || 0) > 0 && (
+                  <div className="mt-3 flex items-center justify-between border-t border-blue-100 pt-3">
+                    <div>
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.09em] text-emerald-600">
+                        Already paid
+                      </p>
+                      <p className="mt-0.5 text-[13px] font-semibold text-emerald-700">
+                        {formatCurrency(payingEmi.paid_amount)}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.09em] text-amber-600">
+                        Remaining
+                      </p>
+                      <p className="mt-0.5 text-[13px] font-semibold text-amber-700">
+                        {formatCurrency(
+                          Number(payingEmi.emi_amount) -
+                            Number(payingEmi.paid_amount || 0)
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1045,6 +1066,14 @@ function Emi() {
           </div>
         </form>
       </aside>
+
+      {/* Toast */}
+      <Toast
+        open={toast.open}
+        type={toast.type}
+        message={toast.message}
+        onClose={() => setToast((current) => ({ ...current, open: false }))}
+      />
     </div>
   );
 }

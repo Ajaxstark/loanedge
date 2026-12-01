@@ -1,46 +1,50 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import axios from 'axios';
 import Sidebar from '../components/Sidebar';
+import api from '../api/axios';
+import { formatCurrency } from '../utils/format';
+import { COLLECTION_BUCKET, COLLECTION_STATUS } from '../constants/status';
+import { Loader, EmptyState, Toast } from '../components/ui';
 
-const API_BASE = 'http://localhost:8000/api/v1';
+/* ============================================================
+ * Helpers
+ * ============================================================ */
+function normalizeArray(response) {
+  const payload = response?.data;
 
-const bucketStyles = {
-  current: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  '0-30': 'bg-blue-50 text-blue-700 border-blue-200',
-  '30-60': 'bg-amber-50 text-amber-700 border-amber-200',
-  '60-90': 'bg-orange-50 text-orange-700 border-orange-200',
-  '90+': 'bg-red-50 text-red-700 border-red-200',
-};
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload?.data)) return payload.data;
+  if (Array.isArray(payload?.data?.data)) return payload.data.data;
 
-const statusStyles = {
-  active: 'bg-amber-50 text-amber-700 border-amber-200',
-  recovered: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  legal_notice: 'bg-red-50 text-red-700 border-red-200',
-};
+  return [];
+}
 
 function BucketBadge({ bucket }) {
-  const style =
-    bucketStyles[bucket] || 'bg-slate-50 text-slate-600 border-slate-200';
+  const config = COLLECTION_BUCKET[bucket] || {
+    label: bucket || '—',
+    badge: 'bg-slate-50 text-slate-600 border-slate-200',
+  };
 
   return (
     <span
-      className={`inline-flex rounded-full border px-2.5 py-1 text-[10.5px] font-semibold ${style}`}
+      className={`inline-flex rounded-full border px-2.5 py-1 text-[10.5px] font-semibold ${config.badge}`}
     >
-      {bucket || '—'}
+      {config.label}
     </span>
   );
 }
 
 function StatusBadge({ status }) {
-  const style =
-    statusStyles[status] || 'bg-slate-50 text-slate-600 border-slate-200';
+  const config = COLLECTION_STATUS[status] || {
+    label: status || '—',
+    badge: 'bg-slate-50 text-slate-600 border-slate-200',
+  };
 
   return (
     <span
-      className={`inline-flex rounded-full border px-2.5 py-1 text-[10.5px] font-semibold capitalize ${style}`}
+      className={`inline-flex rounded-full border px-2.5 py-1 text-[10.5px] font-semibold capitalize ${config.badge}`}
     >
-      {status ? status.replace('_', ' ') : '—'}
+      {config.label}
     </span>
   );
 }
@@ -66,24 +70,22 @@ function SummaryItem({ label, value, color = 'text-slate-900' }) {
   );
 }
 
-function formatCurrency(value) {
-  if (value === null || value === undefined || value === '') return '—';
-
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    maximumFractionDigits: 0,
-  }).format(Number(value));
-}
-
+/* ============================================================
+ * Collection Page
+ * ============================================================ */
 function Collection() {
   const navigate = useNavigate();
 
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
   const [recalculating, setRecalculating] = useState(false);
+
+  const [toast, setToast] = useState({
+    open: false,
+    type: 'success',
+    message: '',
+  });
 
   const [bucketFilter, setBucketFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -92,23 +94,20 @@ function Collection() {
   const [actionLoadingId, setActionLoadingId] = useState(null);
   const [editMap, setEditMap] = useState({});
 
-  const token =
-    localStorage.getItem('token') || sessionStorage.getItem('token');
-
-  const authConfig = {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/json',
-    },
+  const showToast = (type, message) => {
+    setToast({ open: true, type, message });
   };
 
+  /* ------------------------------------------------------------
+   * Fetch records
+   * ------------------------------------------------------------ */
   const fetchRecords = async () => {
     setLoading(true);
     setError('');
 
     try {
-      const response = await axios.get(`${API_BASE}/collections`, authConfig);
-      setRecords(response.data.data || []);
+      const response = await api.get('/collections');
+      setRecords(normalizeArray(response));
     } catch (err) {
       console.error('Collection fetch error:', err);
       setError(
@@ -124,21 +123,21 @@ function Collection() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /* ------------------------------------------------------------
+   * Recalculate
+   * ------------------------------------------------------------ */
   const handleRecalculate = async () => {
     setRecalculating(true);
     setError('');
-    setSuccess('');
 
     try {
-      const response = await axios.post(
-        `${API_BASE}/collections/recalculate`,
-        {},
-        authConfig
-      );
+      const response = await api.post('/collections/recalculate', {});
 
-      setSuccess(
+      showToast(
+        'success',
         response.data?.message || 'Collection records recalculated.'
       );
+
       await fetchRecords();
     } catch (err) {
       console.error('Recalculate error:', err);
@@ -150,16 +149,18 @@ function Collection() {
     }
   };
 
+  /* ------------------------------------------------------------
+   * Update record
+   * ------------------------------------------------------------ */
   const handleUpdate = async (id) => {
     setActionLoadingId(id);
     setError('');
-    setSuccess('');
 
     const edits = editMap[id] || {};
 
     try {
-      await axios.patch(`${API_BASE}/collections/${id}`, edits, authConfig);
-      setSuccess('Collection record updated successfully.');
+      await api.patch(`/collections/${id}`, edits);
+      showToast('success', 'Collection record updated successfully.');
       setEditMap({ ...editMap, [id]: {} });
       await fetchRecords();
     } catch (err) {
@@ -174,8 +175,13 @@ function Collection() {
     setEditMap({ ...editMap, [id]: { ...editMap[id], [field]: value } });
   };
 
+  /* ------------------------------------------------------------
+   * Filtered records
+   * ------------------------------------------------------------ */
   const filteredRecords = useMemo(() => {
-    return records.filter((rec) => {
+    const safeRecords = Array.isArray(records) ? records : [];
+
+    return safeRecords.filter((rec) => {
       const matchesBucket =
         bucketFilter === 'all' || rec.bucket === bucketFilter;
 
@@ -195,18 +201,23 @@ function Collection() {
     });
   }, [records, bucketFilter, statusFilter, searchQuery]);
 
+  /* ------------------------------------------------------------
+   * Summary
+   * ------------------------------------------------------------ */
   const summary = useMemo(() => {
-    const total = records.length;
-    const npa = records.filter((r) => r.is_npa).length;
-    const recovered = records.filter((r) => r.status === 'recovered').length;
-    const legalNotice = records.filter(
+    const safeRecords = Array.isArray(records) ? records : [];
+
+    const total = safeRecords.length;
+    const npa = safeRecords.filter((r) => r.is_npa).length;
+    const recovered = safeRecords.filter((r) => r.status === 'recovered').length;
+    const legalNotice = safeRecords.filter(
       (r) => r.status === 'legal_notice'
     ).length;
 
-    const totalOverdue = records.reduce((sum, r) => {
-      // loan_amount backend se loan.principal_amount se aata hai
-      return sum + Number(r.loan?.principal_amount || 0);
-    }, 0);
+    const totalOverdue = safeRecords.reduce(
+      (sum, r) => sum + Number(r.loan?.principal_amount || 0),
+      0
+    );
 
     return { total, npa, recovered, legalNotice, totalOverdue };
   }, [records]);
@@ -214,6 +225,9 @@ function Collection() {
   const hasFilters =
     bucketFilter !== 'all' || statusFilter !== 'all' || searchQuery !== '';
 
+  /* ============================================================
+   * RENDER
+   * ============================================================ */
   return (
     <div className="flex min-h-screen bg-[#f6f8fb]">
       <Sidebar />
@@ -303,21 +317,6 @@ function Collection() {
             </section>
           )}
 
-          {success && (
-            <div className="mb-5 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-700">
-              <svg
-                className="h-4 w-4"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <path d="m5 12 4 4L19 6" />
-              </svg>
-              {success}
-            </div>
-          )}
-
           {error && (
             <div className="mb-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
               {error}
@@ -376,17 +375,12 @@ function Collection() {
             </div>
 
             {loading ? (
-              <div className="flex min-h-[340px] flex-col items-center justify-center">
-                <div className="h-7 w-7 animate-spin rounded-full border-[3px] border-blue-100 border-t-blue-600" />
-                <p className="mt-3 text-xs text-slate-500">
-                  Loading collection records...
-                </p>
-              </div>
+              <Loader message="Loading collection records..." />
             ) : filteredRecords.length === 0 ? (
-              <div className="flex min-h-[340px] flex-col items-center justify-center px-6 text-center">
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-blue-100 bg-blue-50">
+              <EmptyState
+                icon={(props) => (
                   <svg
-                    className="h-6 w-6 text-blue-600"
+                    {...props}
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
@@ -395,31 +389,30 @@ function Collection() {
                     <path d="M12 8v4l3 3" />
                     <circle cx="12" cy="12" r="10" />
                   </svg>
-                </div>
-
-                <h3 className="mt-4 text-sm font-semibold text-slate-900">
-                  {hasFilters
-                    ? 'No records match these filters'
-                    : 'No collection records yet'}
-                </h3>
-
-                <p className="mt-1 max-w-sm text-xs leading-5 text-slate-500">
-                  {hasFilters
-                    ? 'Change your filters to view other records.'
-                    : 'Click Recalculate to scan all active loans and generate collection records from overdue EMIs.'}
-                </p>
-
-                {!hasFilters && (
-                  <button
-                    type="button"
-                    onClick={handleRecalculate}
-                    disabled={recalculating}
-                    className="mt-5 text-xs font-semibold text-blue-700 hover:text-blue-800"
-                  >
-                    {recalculating ? 'Recalculating...' : 'Recalculate now →'}
-                  </button>
                 )}
-              </div>
+                title={
+                  hasFilters
+                    ? 'No records match these filters'
+                    : 'No collection records yet'
+                }
+                description={
+                  hasFilters
+                    ? 'Change your filters to view other records.'
+                    : 'Click Recalculate to scan all active loans and generate collection records from overdue EMIs.'
+                }
+                action={
+                  !hasFilters && (
+                    <button
+                      type="button"
+                      onClick={handleRecalculate}
+                      disabled={recalculating}
+                      className="text-xs font-semibold text-blue-700 hover:text-blue-800"
+                    >
+                      {recalculating ? 'Recalculating...' : 'Recalculate now →'}
+                    </button>
+                  )
+                }
+              />
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[1100px] text-left">
@@ -503,11 +496,7 @@ function Collection() {
                           <select
                             defaultValue={rec.status}
                             onChange={(event) =>
-                              setEditField(
-                                rec.id,
-                                'status',
-                                event.target.value
-                              )
+                              setEditField(rec.id, 'status', event.target.value)
                             }
                             className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-[11.5px] outline-none transition focus:border-blue-600 focus:ring-3 focus:ring-blue-600/10"
                           >
@@ -528,9 +517,7 @@ function Collection() {
                             onClick={() => handleUpdate(rec.id)}
                             className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
                           >
-                            {actionLoadingId === rec.id
-                              ? 'Saving...'
-                              : 'Save'}
+                            {actionLoadingId === rec.id ? 'Saving...' : 'Save'}
                           </button>
                         </td>
                       </tr>
@@ -542,6 +529,14 @@ function Collection() {
           </section>
         </div>
       </main>
+
+      {/* Toast */}
+      <Toast
+        open={toast.open}
+        type={toast.type}
+        message={toast.message}
+        onClose={() => setToast((current) => ({ ...current, open: false }))}
+      />
     </div>
   );
 }

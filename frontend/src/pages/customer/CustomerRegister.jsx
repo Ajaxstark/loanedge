@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import axios from 'axios';
+import api from '../../api/axios';
 
 function CustomerRegister() {
   const navigate = useNavigate();
@@ -22,10 +22,7 @@ function CustomerRegister() {
     setLoading(true);
 
     try {
-      await axios.post(
-        'http://localhost:8000/api/v1/customer/register',
-        form
-      );
+      await api.post('/customer/register', form);
 
       navigate('/customer/verify-otp', {
         state: {
@@ -56,10 +53,7 @@ function CustomerRegister() {
       {/* Header */}
       <header className="h-[66px] border-b border-slate-200/80 bg-white">
         <div className="mx-auto flex h-full max-w-6xl items-center justify-between px-5 sm:px-8">
-          <Link
-            to="/customer/login"
-            className="flex items-center gap-2.5"
-          >
+          <Link to="/customer/login" className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[#0a2142]">
               <svg
                 className="h-[18px] w-[18px] text-white"

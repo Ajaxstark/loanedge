@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import axios from 'axios';
+import api from '../../../../api/axios';
+import { formatCurrency, formatDate, formatLabel } from '../../../../utils/format';
+import { Loader } from '../../../../components/ui';
 
-const API_BASE = 'http://localhost:8000/api/v1/customer';
-
+/* ============================================================
+ * Constants
+ * ============================================================ */
 const DOCUMENT_LABELS = {
   aadhar: 'Aadhaar Card',
   pan: 'PAN Card',
@@ -11,48 +14,26 @@ const DOCUMENT_LABELS = {
   bank_statement: 'Bank Statement',
 };
 
-function formatCurrency(value) {
-  if (value === null || value === undefined || value === '') {
-    return '—';
-  }
+/* ============================================================
+ * Helpers
+ * ============================================================ */
+function normalizeArray(response) {
+  const payload = response?.data;
 
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    maximumFractionDigits: 0,
-  }).format(Number(value));
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload?.data)) return payload.data;
+  if (Array.isArray(payload?.data?.data)) return payload.data.data;
+
+  return [];
 }
 
-function formatDate(value) {
-  if (!value) return '—';
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-
-  return new Intl.DateTimeFormat('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  }).format(date);
-}
-
-function formatLabel(value) {
-  if (!value) return '—';
-
-  return value
-    .replaceAll('_', ' ')
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
+/* ============================================================
+ * Sub Components
+ * ============================================================ */
 function ReviewRow({ label, value }) {
   return (
     <div className="grid gap-1 py-3 sm:grid-cols-[180px_1fr] sm:gap-4">
-      <dt className="text-[11px] font-medium text-slate-500">
-        {label}
-      </dt>
+      <dt className="text-[11px] font-medium text-slate-500">{label}</dt>
 
       <dd className="break-words text-[12.5px] font-medium text-slate-800">
         {value || '—'}
@@ -61,20 +42,12 @@ function ReviewRow({ label, value }) {
   );
 }
 
-function ReviewSection({
-  title,
-  description,
-  step,
-  onEdit,
-  children,
-}) {
+function ReviewSection({ title, description, step, onEdit, children }) {
   return (
     <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
       <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-4">
         <div>
-          <h3 className="text-[13px] font-semibold text-slate-900">
-            {title}
-          </h3>
+          <h3 className="text-[13px] font-semibold text-slate-900">{title}</h3>
 
           {description && (
             <p className="mt-1 text-[10.5px] leading-4 text-slate-400">
@@ -94,9 +67,7 @@ function ReviewSection({
         )}
       </div>
 
-      <dl className="divide-y divide-slate-100 px-5">
-        {children}
-      </dl>
+      <dl className="divide-y divide-slate-100 px-5">{children}</dl>
     </section>
   );
 }
@@ -117,8 +88,7 @@ function DocumentStatus({ status }) {
   return (
     <span
       className={`inline-flex rounded-full border px-2.5 py-1 text-[10px] font-semibold ${
-        styles[status] ||
-        'border-slate-200 bg-slate-50 text-slate-600'
+        styles[status] || 'border-slate-200 bg-slate-50 text-slate-600'
       }`}
     >
       {labels[status] || formatLabel(status)}
@@ -126,55 +96,35 @@ function DocumentStatus({ status }) {
   );
 }
 
-function ReviewStep({
-  application,
-  onPrevious,
-  onEditStep,
-}) {
+/* ============================================================
+ * ReviewStep
+ * ============================================================ */
+function ReviewStep({ application, onPrevious, onEditStep }) {
   const navigate = useNavigate();
 
   const [documents, setDocuments] = useState([]);
   const [documentsLoading, setDocumentsLoading] = useState(true);
-
-  const [declarationAccepted, setDeclarationAccepted] =
-    useState(false);
-
+  const [declarationAccepted, setDeclarationAccepted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-
   const [error, setError] = useState('');
 
-  const token = localStorage.getItem('customer_token');
-
-  /*
-   * Review screen khulte hi latest document statuses load.
-   */
+  /* ------------------------------------------------------------
+   * Fetch documents
+   * ------------------------------------------------------------ */
   useEffect(() => {
     const fetchDocuments = async () => {
-      if (!token) {
-        setDocumentsLoading(false);
-        setError(
-          'Your session is unavailable. Please sign in again.'
-        );
-        return;
-      }
-
       try {
-        const response = await axios.get(
-          `${API_BASE}/application/documents`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-              Accept: 'application/json',
-            },
-          }
-        );
-
-        setDocuments(response.data.data || []);
+        const response = await api.get('/customer/application/documents');
+        setDocuments(normalizeArray(response));
       } catch (err) {
-        console.error(
-          'Review document fetch error:',
-          err
-        );
+        console.error('Review document fetch error:', err);
+
+        if (err.response?.status === 401) {
+          localStorage.removeItem('customer_token');
+          localStorage.removeItem('customer_user');
+          navigate('/customer/login', { replace: true });
+          return;
+        }
 
         setError(
           err.response?.data?.message ||
@@ -186,8 +136,12 @@ function ReviewStep({
     };
 
     fetchDocuments();
-  }, [token]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
+  /* ------------------------------------------------------------
+   * Document map
+   * ------------------------------------------------------------ */
   const documentMap = useMemo(() => {
     return documents.reduce((result, document) => {
       result[document.document_type] = document;
@@ -210,10 +164,6 @@ function ReviewStep({
     (document) => document.status === 'rejected'
   );
 
-  /*
-   * Product usually application.product relation mein
-   * GET /application se already available hoga.
-   */
   const product = application?.product;
 
   const canSubmit =
@@ -222,6 +172,9 @@ function ReviewStep({
     !documentsLoading &&
     missingDocuments.length === 0;
 
+  /* ------------------------------------------------------------
+   * Submit
+   * ------------------------------------------------------------ */
   const handleSubmit = async () => {
     if (!declarationAccepted) {
       setError(
@@ -241,29 +194,12 @@ function ReviewStep({
     setError('');
 
     try {
-      const response = await axios.post(
-        `${API_BASE}/application/submit`,
-        {
-          declaration_accepted: true,
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-          },
-        }
-      );
+      const response = await api.post('/customer/application/submit', {
+        declaration_accepted: true,
+      });
 
-      const submittedApplication = response.data.data;
+      const submittedApplication = response.data?.data;
 
-      /*
-       * Dashboard ko latest submitted state milne ke liye
-       * navigation state bhi pass kar rahe hain.
-       *
-       * Dashboard eventually backend GET se actual state
-       * load karega, navigation state sirf immediate UX hai.
-       */
       navigate('/customer/dashboard', {
         replace: true,
         state: {
@@ -272,10 +208,7 @@ function ReviewStep({
         },
       });
     } catch (err) {
-      console.error(
-        'Application submission error:',
-        err
-      );
+      console.error('Application submission error:', err);
 
       const backendErrors = err.response?.data?.errors;
 
@@ -299,15 +232,21 @@ function ReviewStep({
     }
   };
 
+  /* ------------------------------------------------------------
+   * Guard
+   * ------------------------------------------------------------ */
   if (!application) {
     return (
       <div className="rounded-xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-700">
-        Application information is unavailable. Please reload the
-        page and try again.
+        Application information is unavailable. Please reload the page and
+        try again.
       </div>
     );
   }
 
+  /* ============================================================
+   * RENDER
+   * ============================================================ */
   return (
     <div>
       {/* Header */}
@@ -319,8 +258,8 @@ function ReviewStep({
             </h3>
 
             <p className="mt-1 max-w-2xl text-xs leading-5 text-slate-500">
-              Please review the information below carefully before
-              submitting your loan application.
+              Please review the information below carefully before submitting
+              your loan application.
             </p>
           </div>
 
@@ -329,7 +268,7 @@ function ReviewStep({
               Application number
             </p>
 
-            <p className="mt-1 text-[13px] font-bold text-[#0f2d52]">
+            <p className="mt-1 font-mono text-[13px] font-bold text-[#0f2d52]">
               {application.application_number || '—'}
             </p>
           </div>
@@ -353,83 +292,51 @@ function ReviewStep({
             <path d="M12 17h.01" />
           </svg>
 
-          <p className="text-xs leading-5 text-red-700">
-            {error}
-          </p>
+          <p className="text-xs leading-5 text-red-700">{error}</p>
         </div>
       )}
 
-      {/* Application summary */}
+      {/* Application Summary */}
       <div className="space-y-4">
+        {/* Personal */}
         <ReviewSection
           title="Personal details"
           description="Applicant identity and contact information."
           step={1}
           onEdit={onEditStep}
         >
-          <ReviewRow
-            label="Full name"
-            value={application.full_name}
-          />
-
-          <ReviewRow
-            label="Email address"
-            value={application.email}
-          />
-
-          <ReviewRow
-            label="Mobile number"
-            value={application.phone}
-          />
-
+          <ReviewRow label="Full name" value={application.full_name} />
+          <ReviewRow label="Email address" value={application.email} />
+          <ReviewRow label="Mobile number" value={application.phone} />
           <ReviewRow
             label="Date of birth"
             value={formatDate(application.date_of_birth)}
           />
-
           <ReviewRow
             label="Marital status"
             value={formatLabel(application.marital_status)}
           />
         </ReviewSection>
 
+        {/* Address */}
         <ReviewSection
           title="Identity & address"
           description="Identity and current residential information."
           step={2}
           onEdit={onEditStep}
         >
-          <ReviewRow
-            label="PAN number"
-            value={application.pan_number}
-          />
-
-          <ReviewRow
-            label="Address"
-            value={application.address_line}
-          />
-
-          <ReviewRow
-            label="City"
-            value={application.city}
-          />
-
-          <ReviewRow
-            label="State"
-            value={application.state}
-          />
-
-          <ReviewRow
-            label="PIN code"
-            value={application.pincode}
-          />
-
+          <ReviewRow label="PAN number" value={application.pan_number} />
+          <ReviewRow label="Address" value={application.address_line} />
+          <ReviewRow label="City" value={application.city} />
+          <ReviewRow label="State" value={application.state} />
+          <ReviewRow label="PIN code" value={application.pincode} />
           <ReviewRow
             label="Residence type"
             value={formatLabel(application.residence_type)}
           />
         </ReviewSection>
 
+        {/* Employment */}
         <ReviewSection
           title="Employment & finances"
           description="Employment profile and declared financial information."
@@ -440,7 +347,6 @@ function ReviewStep({
             label="Employment type"
             value={formatLabel(application.employment_type)}
           />
-
           <ReviewRow
             label={
               application.employment_type === 'self_employed'
@@ -449,17 +355,14 @@ function ReviewStep({
             }
             value={application.employer_business_name}
           />
-
           <ReviewRow
             label="Monthly income"
             value={formatCurrency(application.monthly_income)}
           />
-
           <ReviewRow
             label="Existing EMI"
             value={formatCurrency(application.existing_emi)}
           />
-
           <ReviewRow
             label="Experience"
             value={
@@ -471,27 +374,22 @@ function ReviewStep({
           />
         </ReviewSection>
 
+        {/* Loan */}
         <ReviewSection
           title="Loan requirement"
           description="Selected product and requested borrowing terms."
           step={4}
           onEdit={onEditStep}
         >
-          <ReviewRow
-            label="Loan product"
-            value={product?.name || '—'}
-          />
-
+          <ReviewRow label="Loan product" value={product?.name || '—'} />
           <ReviewRow
             label="Loan type"
             value={formatLabel(product?.loan_type)}
           />
-
           <ReviewRow
             label="Requested amount"
             value={formatCurrency(application.requested_amount)}
           />
-
           <ReviewRow
             label="Requested tenure"
             value={
@@ -500,7 +398,6 @@ function ReviewStep({
                 : '—'
             }
           />
-
           <ReviewRow
             label="Indicative interest rate"
             value={
@@ -510,7 +407,6 @@ function ReviewStep({
                 : '—'
             }
           />
-
           <ReviewRow
             label="Loan purpose"
             value={application.loan_purpose}
@@ -526,8 +422,7 @@ function ReviewStep({
               </h3>
 
               <p className="mt-1 text-[10.5px] leading-4 text-slate-400">
-                Documents submitted for KYC and financial
-                verification.
+                Documents submitted for KYC and financial verification.
               </p>
             </div>
 
@@ -543,15 +438,7 @@ function ReviewStep({
           </div>
 
           {documentsLoading ? (
-            <div className="flex min-h-[130px] items-center justify-center">
-              <div className="text-center">
-                <div className="mx-auto h-5 w-5 animate-spin rounded-full border-2 border-blue-100 border-t-blue-600" />
-
-                <p className="mt-2 text-[10.5px] text-slate-400">
-                  Loading documents...
-                </p>
-              </div>
-            </div>
+            <Loader message="Loading documents..." minHeight="130px" />
           ) : (
             <div className="divide-y divide-slate-100">
               {requiredDocumentTypes.map((type) => {
@@ -596,7 +483,7 @@ function ReviewStep({
         </section>
       </div>
 
-      {/* Rejected docs notice */}
+      {/* Rejected Docs Notice */}
       {rejectedDocuments.length > 0 && (
         <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
           <p className="text-[11.5px] font-semibold text-amber-800">
@@ -604,9 +491,8 @@ function ReviewStep({
           </p>
 
           <p className="mt-1 text-[10.5px] leading-4 text-amber-700">
-            You may submit your application, but rejected documents
-            should be replaced so the verification process can
-            continue without delay.
+            You may submit your application, but rejected documents should be
+            replaced so the verification process can continue without delay.
           </p>
         </div>
       )}
@@ -632,21 +518,20 @@ function ReviewStep({
           />
 
           <span className="text-[11.5px] leading-5 text-slate-600">
-            I confirm that the information and documents provided
-            in this application are accurate and complete to the
-            best of my knowledge. I authorize LoanEdge to process
-            this information for the purpose of assessing my loan
-            application.
+            I confirm that the information and documents provided in this
+            application are accurate and complete to the best of my
+            knowledge. I authorize LoanEdge to process this information for
+            the purpose of assessing my loan application.
           </span>
         </label>
 
         <p className="mt-3 pl-7 text-[9.5px] leading-4 text-slate-400">
-          Your consent and submission time will be recorded with
-          this application.
+          Your consent and submission time will be recorded with this
+          application.
         </p>
       </section>
 
-      {/* Submission note */}
+      {/* Submission Note */}
       <div className="mt-5 flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
         <svg
           className="mt-0.5 h-4 w-4 shrink-0 text-slate-500"
@@ -659,9 +544,9 @@ function ReviewStep({
         </svg>
 
         <p className="text-[10.5px] leading-4 text-slate-500">
-          After submission, your application will enter the
-          LoanEdge review process. Important application details
-          may no longer be directly editable.
+          After submission, your application will enter the LoanEdge review
+          process. Important application details may no longer be directly
+          editable.
         </p>
       </div>
 
@@ -682,7 +567,6 @@ function ReviewStep({
           >
             <path d="m15 18-6-6 6-6" />
           </svg>
-
           Previous
         </button>
 
@@ -700,7 +584,6 @@ function ReviewStep({
           ) : (
             <>
               Submit application
-
               <svg
                 className="h-4 w-4"
                 viewBox="0 0 24 24"

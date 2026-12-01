@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import axios from 'axios';
+import api from '../../../api/axios';
+import { Loader, Toast } from '../../../components/ui';
 
 import PersonalStep from './steps/PersonalStep';
 import AddressStep from './steps/AddressStep';
@@ -9,9 +10,9 @@ import LoanStep from './steps/LoanStep';
 import DocumentsStep from './steps/DocumentsStep';
 import ReviewStep from './steps/ReviewStep';
 
-const API_BASE =
-  'http://localhost:8000/api/v1/customer';
-
+/* ============================================================
+ * Steps Config
+ * ============================================================ */
 const STEPS = [
   {
     id: 1,
@@ -45,138 +46,84 @@ const STEPS = [
   },
 ];
 
+/* ============================================================
+ * Helpers
+ * ============================================================ */
 function formatStatus(value) {
   if (!value) return 'Draft';
 
   return value
     .replaceAll('_', ' ')
-    .replace(/\b\w/g, (letter) =>
-      letter.toUpperCase()
-    );
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-function StepPlaceholder({ step }) {
-  return (
-    <div className="flex min-h-[390px] items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/40 px-6 text-center">
-      <div className="max-w-sm">
-        <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-blue-100 bg-blue-50">
-          <span className="text-sm font-bold text-blue-700">
-            {step.id}
-          </span>
-        </div>
-
-        <h3 className="mt-4 text-sm font-semibold text-slate-900">
-          {step.title}
-        </h3>
-
-        <p className="mt-1.5 text-xs leading-5 text-slate-500">
-          This section will be connected to its saved
-          application data and backend endpoint next.
-        </p>
-      </div>
-    </div>
-  );
+function normalizeObject(response) {
+  return response?.data?.data || response?.data || null;
 }
 
+/* ============================================================
+ * CustomerApply Component
+ * ============================================================ */
 function CustomerApply() {
   const navigate = useNavigate();
 
-  const [application, setApplication] =
-    useState(null);
-
-  const [activeStep, setActiveStep] =
-    useState(1);
-
-  const [loading, setLoading] =
-    useState(true);
-
+  const [application, setApplication] = useState(null);
+  const [activeStep, setActiveStep] = useState(1);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [toast, setToast] = useState({
+    open: false,
+    type: 'success',
+    message: '',
+  });
 
-  const token =
-    localStorage.getItem('customer_token');
+  const showToast = (type, message) => {
+    setToast({ open: true, type, message });
+  };
 
+  /* ------------------------------------------------------------
+   * Initialize Application
+   * ------------------------------------------------------------ */
   useEffect(() => {
     const initialiseApplication = async () => {
-      if (!token) {
-        navigate('/customer/login', {
-          replace: true,
-        });
+      const token = localStorage.getItem('customer_token');
 
+      if (!token) {
+        navigate('/customer/login', { replace: true });
         return;
       }
 
       setLoading(true);
       setError('');
 
-      const config = {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/json',
-        },
-      };
-
       try {
-        /*
-         * Existing application retrieve karo.
-         */
-        const currentResponse =
-          await axios.get(
-            `${API_BASE}/application`,
-            config
-          );
+        // Existing application retrieve karo
+        const currentResponse = await api.get('/customer/application');
+        let currentApplication = normalizeObject(currentResponse);
 
-        let currentApplication =
-          currentResponse.data.data;
-
-        /*
-         * Agar application exist nahi karti,
-         * backend se new draft start karo.
-         */
+        // Agar application exist nahi karti, toh new draft start karo
         if (!currentApplication) {
-          const startResponse =
-            await axios.post(
-              `${API_BASE}/application/start`,
-              {},
-              config
-            );
-
-          currentApplication =
-            startResponse.data.data;
+          const startResponse = await api.post(
+            '/customer/application/start'
+          );
+          currentApplication = normalizeObject(startResponse);
         }
 
         setApplication(currentApplication);
 
         const savedStep = Math.min(
-          Math.max(
-            Number(
-              currentApplication?.current_step ||
-                1
-            ),
-            1
-          ),
+          Math.max(Number(currentApplication?.current_step || 1), 1),
           6
         );
 
         setActiveStep(savedStep);
       } catch (err) {
-        console.error(
-          'Customer application initialization error:',
-          err
-        );
+        console.error('Customer application initialization error:', err);
 
         if (err.response?.status === 401) {
-          localStorage.removeItem(
-            'customer_token'
-          );
-
-          localStorage.removeItem(
-            'customer_user'
-          );
-
-          navigate('/customer/login', {
-            replace: true,
-          });
-
+          localStorage.removeItem('customer_token');
+          localStorage.removeItem('customer_user');
+          navigate('/customer/login', { replace: true });
           return;
         }
 
@@ -190,16 +137,13 @@ function CustomerApply() {
     };
 
     initialiseApplication();
-  }, [navigate, token]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  /*
-   * Child step backend se updated application
-   * return karega.
-   */
-  const handleApplicationUpdate = (
-    updatedApplication,
-    nextStep
-  ) => {
+  /* ------------------------------------------------------------
+   * Step handlers
+   * ------------------------------------------------------------ */
+  const handleApplicationUpdate = (updatedApplication, nextStep) => {
     setApplication(updatedApplication);
 
     if (nextStep) {
@@ -207,18 +151,9 @@ function CustomerApply() {
     }
   };
 
-  /*
-   * Customer reached/completed sections par
-   * manually navigate kar sakta hai.
-   */
   const handleStepNavigation = (stepId) => {
     const highestReachableStep = Math.min(
-      Math.max(
-        Number(
-          application?.current_step || 1
-        ),
-        1
-      ),
+      Math.max(Number(application?.current_step || 1), 1),
       6
     );
 
@@ -228,32 +163,24 @@ function CustomerApply() {
   };
 
   const currentStep =
-    STEPS.find(
-      (step) => step.id === activeStep
-    ) || STEPS[0];
+    STEPS.find((step) => step.id === activeStep) || STEPS[0];
 
   const backendStep = Math.min(
-    Math.max(
-      Number(application?.current_step || 1),
-      1
-    ),
+    Math.max(Number(application?.current_step || 1), 1),
     6
   );
 
-  /*
-   * Step 1 = 0%
-   * Step 2 = 20%
-   * Step 3 = 40%
-   * Step 4 = 60%
-   * Step 5 = 80%
-   * Step 6 = 100%
-   */
+  /* ------------------------------------------------------------
+   * Progress Calculation
+   * Step 1 = 0%, Step 6 = 100%
+   * ------------------------------------------------------------ */
   const progressPercentage = Math.round(
-    ((backendStep - 1) /
-      (STEPS.length - 1)) *
-      100
+    ((backendStep - 1) / (STEPS.length - 1)) * 100
   );
 
+  /* ------------------------------------------------------------
+   * Render Step
+   * ------------------------------------------------------------ */
   const renderStep = () => {
     switch (activeStep) {
       case 1:
@@ -308,14 +235,15 @@ function CustomerApply() {
             onEditStep={(step) => setActiveStep(step)}
           />
         );
-        
+
       default:
-        return (
-          <StepPlaceholder step={currentStep} />
-        );
+        return null;
     }
   };
 
+  /* ------------------------------------------------------------
+   * Loading State
+   * ------------------------------------------------------------ */
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#f6f8fb] px-6">
@@ -334,6 +262,9 @@ function CustomerApply() {
     );
   }
 
+  /* ------------------------------------------------------------
+   * Error State
+   * ------------------------------------------------------------ */
   if (error) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#f6f8fb] px-5">
@@ -346,12 +277,7 @@ function CustomerApply() {
               stroke="currentColor"
               strokeWidth="2"
             >
-              <circle
-                cx="12"
-                cy="12"
-                r="9"
-              />
-
+              <circle cx="12" cy="12" r="9" />
               <path d="M12 8v5" />
               <path d="M12 17h.01" />
             </svg>
@@ -361,18 +287,12 @@ function CustomerApply() {
             Application unavailable
           </h1>
 
-          <p className="mt-2 text-sm leading-6 text-slate-500">
-            {error}
-          </p>
+          <p className="mt-2 text-sm leading-6 text-slate-500">{error}</p>
 
           <div className="mt-6 flex justify-center gap-3">
             <button
               type="button"
-              onClick={() =>
-                navigate(
-                  '/customer/dashboard'
-                )
-              }
+              onClick={() => navigate('/customer/dashboard')}
               className="h-9 rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
             >
               Dashboard
@@ -380,9 +300,7 @@ function CustomerApply() {
 
             <button
               type="button"
-              onClick={() =>
-                window.location.reload()
-              }
+              onClick={() => window.location.reload()}
               className="h-9 rounded-lg bg-[#0f2d52] px-4 text-xs font-semibold text-white transition hover:bg-[#153d6e]"
             >
               Try again
@@ -393,6 +311,9 @@ function CustomerApply() {
     );
   }
 
+  /* ============================================================
+   * RENDER
+   * ============================================================ */
   return (
     <div className="min-h-screen bg-[#f6f8fb] text-slate-900">
       {/* Customer Header */}
@@ -400,9 +321,7 @@ function CustomerApply() {
         <div className="mx-auto flex h-[66px] max-w-[1320px] items-center justify-between px-5 sm:px-8">
           <button
             type="button"
-            onClick={() =>
-              navigate('/customer/dashboard')
-            }
+            onClick={() => navigate('/customer/dashboard')}
             className="flex items-center gap-2.5"
           >
             <div className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[#0f2d52]">
@@ -424,7 +343,6 @@ function CustomerApply() {
               <p className="text-[15px] font-bold leading-none tracking-[-0.02em] text-[#0f2d52]">
                 LoanEdge
               </p>
-
               <p className="mt-1 text-[9.5px] font-semibold uppercase tracking-[0.15em] text-slate-400">
                 Customer Portal
               </p>
@@ -433,9 +351,7 @@ function CustomerApply() {
 
           <button
             type="button"
-            onClick={() =>
-              navigate('/customer/dashboard')
-            }
+            onClick={() => navigate('/customer/dashboard')}
             className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
           >
             <svg
@@ -447,7 +363,6 @@ function CustomerApply() {
             >
               <path d="m15 18-6-6 6-6" />
             </svg>
-
             Back to dashboard
           </button>
         </div>
@@ -460,10 +375,7 @@ function CustomerApply() {
             <div className="flex items-center gap-2 text-xs font-medium text-slate-400">
               <span>Customer Portal</span>
               <span>/</span>
-
-              <span className="text-slate-600">
-                Loan Application
-              </span>
+              <span className="text-slate-600">Loan Application</span>
             </div>
 
             <h1 className="mt-2 text-[26px] font-bold tracking-[-0.035em] text-slate-950">
@@ -471,9 +383,8 @@ function CustomerApply() {
             </h1>
 
             <p className="mt-1.5 max-w-2xl text-sm leading-6 text-slate-500">
-              Provide the required information and
-              supporting documents. Your progress
-              is saved as you complete each section.
+              Provide the required information and supporting documents.
+              Your progress is saved as you complete each section.
             </p>
           </div>
 
@@ -484,9 +395,7 @@ function CustomerApply() {
               </p>
 
               <p className="mt-1 font-mono text-[13px] font-semibold text-slate-800">
-                {application
-                  ?.application_number ||
-                  'Pending'}
+                {application?.application_number || 'Pending'}
               </p>
             </div>
 
@@ -501,9 +410,7 @@ function CustomerApply() {
                 <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
 
                 <span className="text-[12px] font-semibold text-slate-700">
-                  {formatStatus(
-                    application?.status
-                  )}
+                  {formatStatus(application?.status)}
                 </span>
               </div>
             </div>
@@ -535,34 +442,23 @@ function CustomerApply() {
                 <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-slate-100">
                   <div
                     className="h-full rounded-full bg-blue-600 transition-all duration-300"
-                    style={{
-                      width: `${progressPercentage}%`,
-                    }}
+                    style={{ width: `${progressPercentage}%` }}
                   />
                 </div>
               </div>
 
               <nav className="p-2.5">
                 {STEPS.map((step) => {
-                  const completed =
-                    backendStep > step.id;
-
-                  const active =
-                    activeStep === step.id;
-
-                  const accessible =
-                    step.id <= backendStep;
+                  const completed = backendStep > step.id;
+                  const active = activeStep === step.id;
+                  const accessible = step.id <= backendStep;
 
                   return (
                     <button
                       key={step.id}
                       type="button"
                       disabled={!accessible}
-                      onClick={() =>
-                        handleStepNavigation(
-                          step.id
-                        )
-                      }
+                      onClick={() => handleStepNavigation(step.id)}
                       className={`group flex w-full items-start gap-3 rounded-lg px-3 py-3 text-left transition ${
                         active
                           ? 'bg-blue-50'
@@ -598,9 +494,7 @@ function CustomerApply() {
                       <span className="min-w-0">
                         <span
                           className={`block text-[12px] font-semibold ${
-                            active
-                              ? 'text-blue-800'
-                              : 'text-slate-700'
+                            active ? 'text-blue-800' : 'text-slate-700'
                           }`}
                         >
                           {step.title}
@@ -629,8 +523,7 @@ function CustomerApply() {
                   </svg>
 
                   <p className="text-[10.5px] leading-4 text-slate-500">
-                    Completed sections are securely
-                    saved to your account.
+                    Completed sections are securely saved to your account.
                   </p>
                 </div>
               </div>
@@ -651,9 +544,7 @@ function CustomerApply() {
                     <span className="h-1 w-1 rounded-full bg-slate-300" />
 
                     <span className="text-[10px] font-medium uppercase tracking-[0.08em] text-slate-400">
-                      {
-                        currentStep.description
-                      }
+                      {currentStep.description}
                     </span>
                   </div>
 
@@ -673,34 +564,34 @@ function CustomerApply() {
                     >
                       <path d="m5 12 4 4L19 6" />
                     </svg>
-
                     Saved
                   </span>
                 )}
               </div>
 
-              {/* Actual active form */}
-              <div className="p-6 sm:p-8">
-                {renderStep()}
-              </div>
+              {/* Active Step Form */}
+              <div className="p-6 sm:p-8">{renderStep()}</div>
             </div>
 
             <div className="mt-3 flex flex-col gap-2 px-1 text-[10.5px] text-slate-400 sm:flex-row sm:items-center sm:justify-between">
               <span>
-                LoanEdge uses the information you
-                provide to assess and process your
-                loan application.
+                LoanEdge uses the information you provide to assess and
+                process your loan application.
               </span>
 
-              <span>
-                Application{' '}
-                {application
-                  ?.application_number || ''}
-              </span>
+              <span>Application {application?.application_number || ''}</span>
             </div>
           </section>
         </div>
       </main>
+
+      {/* Toast */}
+      <Toast
+        open={toast.open}
+        type={toast.type}
+        message={toast.message}
+        onClose={() => setToast((current) => ({ ...current, open: false }))}
+      />
     </div>
   );
 }

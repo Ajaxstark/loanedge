@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import axios from 'axios';
+import api from '../../api/axios';
 
 function CustomerLogin() {
   const navigate = useNavigate();
@@ -23,13 +23,10 @@ function CustomerLogin() {
     setLoading(true);
 
     try {
-      const response = await axios.post(
-        'http://localhost:8000/api/v1/customer/login',
-        form
-      );
+      const { data } = await api.post('/customer/login', form);
 
       // Password verified -> backend sends login OTP
-      if (response.data.otp_required) {
+      if (data.otp_required) {
         navigate('/customer/verify-otp', {
           state: {
             email: form.email,
@@ -41,12 +38,9 @@ function CustomerLogin() {
       }
 
       // Fallback if backend directly returns token
-      if (response.data.token) {
-        localStorage.setItem('customer_token', response.data.token);
-        localStorage.setItem(
-          'customer_user',
-          JSON.stringify(response.data.user)
-        );
+      if (data.token) {
+        localStorage.setItem('customer_token', data.token);
+        localStorage.setItem('customer_user', JSON.stringify(data.user));
 
         navigate('/customer/dashboard');
       }
@@ -99,10 +93,7 @@ function CustomerLogin() {
       {/* Header */}
       <header className="h-[66px] border-b border-slate-200/80 bg-white">
         <div className="mx-auto flex h-full max-w-6xl items-center justify-between px-5 sm:px-8">
-          <Link
-            to="/customer/login"
-            className="flex items-center gap-2.5"
-          >
+          <Link to="/customer/login" className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[#0a2142]">
               <svg
                 className="h-[18px] w-[18px] text-white"
@@ -150,7 +141,6 @@ function CustomerLogin() {
           <div className="grid md:grid-cols-[0.82fr_1.18fr]">
             {/* Left Brand Panel */}
             <section className="relative hidden overflow-hidden bg-[#0a2142] p-8 text-white md:flex md:flex-col md:justify-between">
-              {/* Decorative circles */}
               <div className="absolute -right-20 -top-20 h-52 w-52 rounded-full border border-white/[0.06]" />
               <div className="absolute -right-10 -top-10 h-36 w-36 rounded-full border border-white/[0.06]" />
 
@@ -176,7 +166,6 @@ function CustomerLogin() {
                 </p>
               </div>
 
-              {/* Clean bottom branding instead of feature boxes */}
               <div className="relative">
                 <div className="mb-4 h-px bg-white/10" />
 
@@ -222,7 +211,6 @@ function CustomerLogin() {
                   </p>
                 </div>
 
-                {/* Error */}
                 {error && (
                   <div
                     role="alert"
@@ -278,13 +266,7 @@ function CustomerLogin() {
                         stroke="currentColor"
                         strokeWidth="1.8"
                       >
-                        <rect
-                          x="3"
-                          y="5"
-                          width="18"
-                          height="14"
-                          rx="2"
-                        />
+                        <rect x="3" y="5" width="18" height="14" rx="2" />
                         <path d="m3 7 9 6 9-6" />
                       </svg>
 
@@ -332,13 +314,7 @@ function CustomerLogin() {
                         stroke="currentColor"
                         strokeWidth="1.8"
                       >
-                        <rect
-                          x="4"
-                          y="10"
-                          width="16"
-                          height="10"
-                          rx="2"
-                        />
+                        <rect x="4" y="10" width="16" height="10" rx="2" />
                         <path d="M8 10V7a4 4 0 0 1 8 0v3" />
                       </svg>
 
@@ -427,7 +403,6 @@ function CustomerLogin() {
                   </div>
                 </div>
 
-                {/* Mobile register */}
                 <p className="mt-5 text-center text-[12px] text-slate-500 md:hidden">
                   New to LoanEdge?{' '}
                   <Link

@@ -1,24 +1,21 @@
 import { useEffect, useState } from 'react';
-import axios from 'axios';
+import api from '../../../../api/axios';
 
-const API_URL =
-  'http://localhost:8000/api/v1/customer/application/address';
-
+/* ============================================================
+ * FieldError
+ * ============================================================ */
 function FieldError({ message }) {
   if (!message) return null;
 
   return (
-    <p className="mt-1.5 text-[11px] font-medium text-red-600">
-      {message}
-    </p>
+    <p className="mt-1.5 text-[11px] font-medium text-red-600">{message}</p>
   );
 }
 
-function AddressStep({
-  application,
-  onApplicationUpdate,
-  onPrevious,
-}) {
+/* ============================================================
+ * AddressStep
+ * ============================================================ */
+function AddressStep({ application, onApplicationUpdate, onPrevious }) {
   const [form, setForm] = useState({
     pan_number: '',
     address_line: '',
@@ -32,8 +29,9 @@ function AddressStep({
   const [generalError, setGeneralError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const token = localStorage.getItem('customer_token');
-
+  /* ------------------------------------------------------------
+   * Prefill
+   * ------------------------------------------------------------ */
   useEffect(() => {
     setForm({
       pan_number: application?.pan_number || '',
@@ -41,25 +39,23 @@ function AddressStep({
       city: application?.city || '',
       state: application?.state || '',
       pincode: application?.pincode || '',
-      residence_type:
-        application?.residence_type || '',
+      residence_type: application?.residence_type || '',
     });
   }, [application]);
 
+  /* ------------------------------------------------------------
+   * Update field
+   * ------------------------------------------------------------ */
   const updateField = (field, value) => {
-    setForm((current) => ({
-      ...current,
-      [field]: value,
-    }));
+    setForm((current) => ({ ...current, [field]: value }));
 
-    setErrors((current) => ({
-      ...current,
-      [field]: undefined,
-    }));
-
+    setErrors((current) => ({ ...current, [field]: undefined }));
     setGeneralError('');
   };
 
+  /* ------------------------------------------------------------
+   * Submit
+   * ------------------------------------------------------------ */
   const handleSubmit = async (event) => {
     event.preventDefault();
 
@@ -68,47 +64,21 @@ function AddressStep({
     setSaving(true);
 
     try {
-      const response = await axios.patch(
-        API_URL,
-        {
-          pan_number: form.pan_number
-            .trim()
-            .toUpperCase(),
+      const response = await api.patch('/customer/application/address', {
+        pan_number: form.pan_number.trim().toUpperCase(),
+        address_line: form.address_line.trim(),
+        city: form.city.trim(),
+        state: form.state.trim(),
+        pincode: form.pincode.trim(),
+        residence_type: form.residence_type,
+      });
 
-          address_line:
-            form.address_line.trim(),
-
-          city: form.city.trim(),
-
-          state: form.state.trim(),
-
-          pincode: form.pincode.trim(),
-
-          residence_type:
-            form.residence_type,
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: 'application/json',
-          },
-        }
-      );
-
-      onApplicationUpdate(
-        response.data.data,
-        3
-      );
+      onApplicationUpdate(response.data.data, 3);
     } catch (err) {
-      console.error(
-        'Address details save error:',
-        err
-      );
+      console.error('Address details save error:', err);
 
       if (err.response?.status === 422) {
-        setErrors(
-          err.response?.data?.errors || {}
-        );
+        setErrors(err.response?.data?.errors || {});
 
         if (!err.response?.data?.errors) {
           setGeneralError(
@@ -138,9 +108,8 @@ function AddressStep({
         </h3>
 
         <p className="mt-1 max-w-2xl text-xs leading-5 text-slate-500">
-          Enter your PAN and current residential address.
-          Please ensure the information matches your
-          supporting documents.
+          Enter your PAN and current residential address. Please ensure the
+          information matches your supporting documents.
         </p>
       </div>
 
@@ -161,9 +130,7 @@ function AddressStep({
             <path d="M12 17h.01" />
           </svg>
 
-          <p className="text-xs leading-5 text-red-700">
-            {generalError}
-          </p>
+          <p className="text-xs leading-5 text-red-700">{generalError}</p>
         </div>
       )}
 
@@ -174,10 +141,7 @@ function AddressStep({
             htmlFor="application-pan"
             className="mb-1.5 block text-xs font-semibold text-slate-700"
           >
-            PAN number
-            <span className="ml-1 text-red-500">
-              *
-            </span>
+            PAN number <span className="ml-1 text-red-500">*</span>
           </label>
 
           <input
@@ -190,9 +154,7 @@ function AddressStep({
             onChange={(event) =>
               updateField(
                 'pan_number',
-                event.target.value
-                  .replace(/\s/g, '')
-                  .toUpperCase()
+                event.target.value.replace(/\s/g, '').toUpperCase()
               )
             }
             placeholder="ABCDE1234F"
@@ -203,28 +165,22 @@ function AddressStep({
             }`}
           />
 
-          <FieldError
-            message={errors.pan_number?.[0]}
-          />
+          <FieldError message={errors.pan_number?.[0]} />
 
           {!errors.pan_number && (
             <p className="mt-1.5 text-[10.5px] text-slate-400">
-              Enter the 10-character PAN shown on your
-              PAN card.
+              Enter the 10-character PAN shown on your PAN card.
             </p>
           )}
         </div>
 
-        {/* Residence */}
+        {/* Residence Type */}
         <div>
           <label
             htmlFor="application-residence"
             className="mb-1.5 block text-xs font-semibold text-slate-700"
           >
-            Residence type
-            <span className="ml-1 text-red-500">
-              *
-            </span>
+            Residence type <span className="ml-1 text-red-500">*</span>
           </label>
 
           <select
@@ -232,46 +188,25 @@ function AddressStep({
             required
             value={form.residence_type}
             onChange={(event) =>
-              updateField(
-                'residence_type',
-                event.target.value
-              )
+              updateField('residence_type', event.target.value)
             }
             className={`h-11 w-full rounded-lg border bg-white px-3.5 text-[13px] outline-none transition focus:ring-3 ${
-              form.residence_type
-                ? 'text-slate-800'
-                : 'text-slate-400'
+              form.residence_type ? 'text-slate-800' : 'text-slate-400'
             } ${
               errors.residence_type
                 ? 'border-red-300 focus:border-red-500 focus:ring-red-500/10'
                 : 'border-slate-300 focus:border-blue-600 focus:ring-blue-600/10'
             }`}
           >
-            <option value="">
-              Select residence type
-            </option>
-            <option value="owned">
-              Self-owned
-            </option>
-            <option value="rented">
-              Rented
-            </option>
-            <option value="family">
-              Family-owned
-            </option>
-            <option value="company_provided">
-              Company provided
-            </option>
-            <option value="other">
-              Other
-            </option>
+            <option value="">Select residence type</option>
+            <option value="owned">Self-owned</option>
+            <option value="rented">Rented</option>
+            <option value="family">Family-owned</option>
+            <option value="company_provided">Company provided</option>
+            <option value="other">Other</option>
           </select>
 
-          <FieldError
-            message={
-              errors.residence_type?.[0]
-            }
-          />
+          <FieldError message={errors.residence_type?.[0]} />
         </div>
 
         {/* Address */}
@@ -280,10 +215,8 @@ function AddressStep({
             htmlFor="application-address"
             className="mb-1.5 block text-xs font-semibold text-slate-700"
           >
-            Current residential address
-            <span className="ml-1 text-red-500">
-              *
-            </span>
+            Current residential address{' '}
+            <span className="ml-1 text-red-500">*</span>
           </label>
 
           <textarea
@@ -294,10 +227,7 @@ function AddressStep({
             autoComplete="street-address"
             value={form.address_line}
             onChange={(event) =>
-              updateField(
-                'address_line',
-                event.target.value
-              )
+              updateField('address_line', event.target.value)
             }
             placeholder="House / flat number, building, street or locality"
             className={`w-full resize-none rounded-lg border bg-white px-3.5 py-3 text-[13px] leading-5 text-slate-900 outline-none transition placeholder:text-slate-400 focus:ring-3 ${
@@ -308,11 +238,7 @@ function AddressStep({
           />
 
           <div className="flex justify-between">
-            <FieldError
-              message={
-                errors.address_line?.[0]
-              }
-            />
+            <FieldError message={errors.address_line?.[0]} />
 
             <span className="mt-1.5 text-[10px] text-slate-400">
               {form.address_line.length}/500
@@ -326,10 +252,7 @@ function AddressStep({
             htmlFor="application-city"
             className="mb-1.5 block text-xs font-semibold text-slate-700"
           >
-            City
-            <span className="ml-1 text-red-500">
-              *
-            </span>
+            City <span className="ml-1 text-red-500">*</span>
           </label>
 
           <input
@@ -339,12 +262,7 @@ function AddressStep({
             maxLength={100}
             autoComplete="address-level2"
             value={form.city}
-            onChange={(event) =>
-              updateField(
-                'city',
-                event.target.value
-              )
-            }
+            onChange={(event) => updateField('city', event.target.value)}
             placeholder="e.g. Dehradun"
             className={`h-11 w-full rounded-lg border bg-white px-3.5 text-[13px] text-slate-900 outline-none transition placeholder:text-slate-400 focus:ring-3 ${
               errors.city
@@ -353,9 +271,7 @@ function AddressStep({
             }`}
           />
 
-          <FieldError
-            message={errors.city?.[0]}
-          />
+          <FieldError message={errors.city?.[0]} />
         </div>
 
         {/* State */}
@@ -364,10 +280,7 @@ function AddressStep({
             htmlFor="application-state"
             className="mb-1.5 block text-xs font-semibold text-slate-700"
           >
-            State
-            <span className="ml-1 text-red-500">
-              *
-            </span>
+            State <span className="ml-1 text-red-500">*</span>
           </label>
 
           <input
@@ -377,12 +290,7 @@ function AddressStep({
             maxLength={100}
             autoComplete="address-level1"
             value={form.state}
-            onChange={(event) =>
-              updateField(
-                'state',
-                event.target.value
-              )
-            }
+            onChange={(event) => updateField('state', event.target.value)}
             placeholder="e.g. Uttarakhand"
             className={`h-11 w-full rounded-lg border bg-white px-3.5 text-[13px] text-slate-900 outline-none transition placeholder:text-slate-400 focus:ring-3 ${
               errors.state
@@ -391,9 +299,7 @@ function AddressStep({
             }`}
           />
 
-          <FieldError
-            message={errors.state?.[0]}
-          />
+          <FieldError message={errors.state?.[0]} />
         </div>
 
         {/* PIN */}
@@ -402,10 +308,7 @@ function AddressStep({
             htmlFor="application-pincode"
             className="mb-1.5 block text-xs font-semibold text-slate-700"
           >
-            PIN code
-            <span className="ml-1 text-red-500">
-              *
-            </span>
+            PIN code <span className="ml-1 text-red-500">*</span>
           </label>
 
           <input
@@ -417,13 +320,7 @@ function AddressStep({
             maxLength={6}
             value={form.pincode}
             onChange={(event) =>
-              updateField(
-                'pincode',
-                event.target.value.replace(
-                  /\D/g,
-                  ''
-                )
-              )
+              updateField('pincode', event.target.value.replace(/\D/g, ''))
             }
             placeholder="248001"
             className={`h-11 w-full rounded-lg border bg-white px-3.5 text-[13px] text-slate-900 outline-none transition placeholder:text-slate-400 focus:ring-3 ${
@@ -433,9 +330,7 @@ function AddressStep({
             }`}
           />
 
-          <FieldError
-            message={errors.pincode?.[0]}
-          />
+          <FieldError message={errors.pincode?.[0]} />
         </div>
       </div>
 
@@ -453,10 +348,9 @@ function AddressStep({
         </svg>
 
         <p className="text-[11px] leading-5 text-slate-600">
-          Your PAN and address information will be used
-          during application verification. Supporting
-          documents will be requested in the Documents
-          section.
+          Your PAN and address information will be used during application
+          verification. Supporting documents will be requested in the
+          Documents section.
         </p>
       </div>
 
@@ -477,7 +371,6 @@ function AddressStep({
           >
             <path d="m15 18-6-6 6-6" />
           </svg>
-
           Previous
         </button>
 
@@ -494,7 +387,6 @@ function AddressStep({
           ) : (
             <>
               Save & Continue
-
               <svg
                 className="h-4 w-4"
                 viewBox="0 0 24 24"
