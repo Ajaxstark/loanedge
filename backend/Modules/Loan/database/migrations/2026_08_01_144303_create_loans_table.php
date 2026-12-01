@@ -13,9 +13,11 @@ return new class extends Migration
     {
         Schema::create('loans', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('lead_id')->constrained('leads')->onDelete('cascade');
-            $table->foreignId('approval_id')->constrained('loan_approvals')->onDelete('cascade');
-            $table->foreignId('loan_product_id')->constrained('loan_products')->onDelete('restrict');
+            
+            // Foreign keys as nullable integers (constraints hata diye)
+            $table->unsignedBigInteger('lead_id')->nullable();
+            $table->unsignedBigInteger('approval_id')->nullable();
+            $table->unsignedBigInteger('loan_product_id')->nullable();
 
             $table->decimal('principal_amount', 12, 2);
             $table->decimal('interest_rate', 5, 2);
