@@ -9,5 +9,6 @@
     "Emi": true,
     "Collection": true,
     "CustomerAuth": true,
-    "Application": true
+    "Application": true,
+    "Dashboard": true
 }
