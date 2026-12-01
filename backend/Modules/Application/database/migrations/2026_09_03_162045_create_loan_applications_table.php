@@ -13,21 +13,10 @@ return new class extends Migration
 
             $table->string('application_number')->nullable()->unique();
 
-            // Ownership / relationships
-            $table->foreignId('user_id')
-                ->nullable()
-                ->constrained('users')
-                ->nullOnDelete();
-
-            $table->foreignId('lead_id')
-                ->nullable()
-                ->constrained('leads')
-                ->nullOnDelete();
-
-            $table->foreignId('product_id')
-                ->nullable()
-                ->constrained('loan_products')
-                ->nullOnDelete();
+            // Ownership / relationships (foreign keys as nullable integers)
+            $table->unsignedBigInteger('user_id')->nullable();
+            $table->unsignedBigInteger('lead_id')->nullable();
+            $table->unsignedBigInteger('product_id')->nullable();
 
             // Where the application originated
             $table->enum('channel', [
