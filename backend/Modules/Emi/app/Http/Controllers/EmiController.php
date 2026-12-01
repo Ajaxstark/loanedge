@@ -65,13 +65,19 @@ class EmiController extends Controller
         $validated = $request->validate([
             'amount' => 'required|numeric|min:0.01',
             'paid_date' => 'nullable|date',
+            'payment_method' => 'nullable|string|max:50',
+            'payment_reference' => 'nullable|string|max:255',
+            'remarks' => 'nullable|string|max:1000',
         ]);
 
         try {
             $updated = $this->emiService->recordPayment(
                 $installment,
                 (float) $validated['amount'],
-                $validated['paid_date'] ?? null
+                $validated['paid_date'] ?? null,
+                $validated['payment_method'] ?? null,
+                $validated['payment_reference'] ?? null,
+                $validated['remarks'] ?? null
             );
 
             return response()->json([

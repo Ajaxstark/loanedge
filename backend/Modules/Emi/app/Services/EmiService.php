@@ -64,10 +64,16 @@ class EmiService
     }
 
     /**
-     * Partial payment ya full payment record karo.
+     * Partial ya full payment record karo.
      */
-    public function recordPayment(EmiSchedule $installment, float $amount, ?string $paidDate = null): EmiSchedule
-    {
+    public function recordPayment(
+        EmiSchedule $installment,
+        float $amount,
+        ?string $paidDate = null,
+        ?string $paymentMethod = null,
+        ?string $paymentReference = null,
+        ?string $remarks = null
+    ): EmiSchedule {
         if ($amount <= 0) {
             throw new \InvalidArgumentException('Payment amount must be greater than zero.');
         }
@@ -76,19 +82,30 @@ class EmiService
         $totalPaid = $alreadyPaid + $amount;
         $emiAmount = (float) $installment->emi_amount;
 
-        if ($totalPaid > $emiAmount + 0.01) {
+        // Tolerance: 1 rupee (rounding ke liye)
+        $tolerance = 1.00;
+
+        if ($totalPaid > $emiAmount + $tolerance) {
             throw new \InvalidArgumentException('Payment exceeds the EMI amount.');
         }
 
-        // Late fee calculate karo (agar due date nikal gayi hai)
-        $dueDate = Carbon::parse($installment->due_date);
+        // Agar already full paid hai
+        if ($alreadyPaid >= $emiAmount - $tolerance) {
+            throw new \InvalidArgumentException('This installment is already fully paid.');
+        }
+
         $paymentDate = $paidDate ? Carbon::parse($paidDate) : Carbon::today();
-        $isLate = $paymentDate->greaterThan($dueDate);
+
+        // Status decide — 1 rupee tolerance
+        $status = $totalPaid >= $emiAmount - $tolerance ? 'paid' : 'partial';
 
         $installment->update([
             'paid_amount' => round($totalPaid, 2),
             'paid_date' => $paymentDate->toDateString(),
-            'status' => $totalPaid >= $emiAmount - 0.01 ? 'paid' : 'partial',
+            'status' => $status,
+            'payment_method' => $paymentMethod,
+            'payment_reference' => $paymentReference,
+            'remarks' => $remarks,
         ]);
 
         return $installment->fresh();
@@ -114,8 +131,6 @@ class EmiService
 
         $outstandingPrincipal = $pendingEmis->sum('principal_component');
         $accruedInterest = $pendingEmis->first()->interest_component;
-
-        // Foreclosure charges (typically 2-4%)
         $foreclosureCharge = $outstandingPrincipal * 0.02;
 
         return [
@@ -128,11 +143,11 @@ class EmiService
     }
 
     /**
-     * Overdue EMIs mark karo (scheduled command ke liye).
+     * Overdue EMIs mark karo.
      */
     public function markOverdueEmis(): int
     {
-        return EmiSchedule::where('status', 'pending')
+        return EmiSchedule::whereIn('status', ['pending', 'partial'])
             ->where('due_date', '<', now()->toDateString())
             ->update(['status' => 'overdue']);
     }

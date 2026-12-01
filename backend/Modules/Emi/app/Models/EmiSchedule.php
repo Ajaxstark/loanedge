@@ -20,6 +20,9 @@ class EmiSchedule extends Model
         'paid_amount',
         'paid_date',
         'status',
+        'payment_method',
+        'payment_reference',
+        'remarks',
     ];
 
     protected $casts = [
