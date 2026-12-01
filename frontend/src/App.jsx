@@ -21,6 +21,13 @@ import Loan from './pages/Loan';
 import Emi from './pages/Emi';
 import Collection from './pages/Collection';
 
+// Detailed Pages
+import LeadDetail from './detailed-pages/LeadDetail';
+import KYCDetail from './detailed-pages/KYCDetail';
+import UnderwritingDetail from './detailed-pages/UnderwritingDetail';
+import ApprovalDetail from './detailed-pages/ApprovalDetail';
+import LoanDetail from './detailed-pages/LoanDetail';
+
 // Customer Pages
 import CustomerRegister from './pages/customer/CustomerRegister';
 import CustomerVerifyOtp from './pages/customer/CustomerVerifyOtp';
@@ -36,16 +43,13 @@ function App() {
       <Routes>
         {/* ==================== PUBLIC ROUTES ==================== */}
 
-        {/* Default redirect to login */}
         <Route
           path="/"
           element={<Navigate to="/login" replace />}
         />
 
-        {/* Staff Auth */}
         <Route path="/login" element={<Login />} />
 
-        {/* Customer Auth */}
         <Route
           path="/customer/register"
           element={<CustomerRegister />}
@@ -72,11 +76,22 @@ function App() {
           }
         />
 
+        {/* Leads List */}
         <Route
           path="/leads"
           element={
             <ProtectedRoute>
               <Leads />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Lead Detail */}
+        <Route
+          path="/leads/:id"
+          element={
+            <ProtectedRoute>
+              <LeadDetail />
             </ProtectedRoute>
           }
         />
@@ -90,7 +105,7 @@ function App() {
           }
         />
 
-        {/* KYC */}
+        {/* KYC — Global List */}
         <Route
           path="/kyc"
           element={
@@ -100,16 +115,17 @@ function App() {
           }
         />
 
+        {/* KYC Detail — Lead Specific */}
         <Route
           path="/kyc/:leadId"
           element={
             <ProtectedRoute>
-              <KYC />
+              <KYCDetail />
             </ProtectedRoute>
           }
         />
 
-        {/* Underwriting */}
+        {/* Underwriting — Global List */}
         <Route
           path="/underwriting"
           element={
@@ -119,16 +135,17 @@ function App() {
           }
         />
 
+        {/* Underwriting Detail — Lead Specific */}
         <Route
           path="/underwriting/:leadId"
           element={
             <ProtectedRoute>
-              <Underwriting />
+              <UnderwritingDetail />
             </ProtectedRoute>
           }
         />
 
-        {/* Approval */}
+        {/* Approval — Global List */}
         <Route
           path="/approval"
           element={
@@ -138,16 +155,17 @@ function App() {
           }
         />
 
+        {/* Approval Detail — Lead Specific */}
         <Route
           path="/approval/:leadId"
           element={
             <ProtectedRoute>
-              <Approval />
+              <ApprovalDetail />
             </ProtectedRoute>
           }
         />
 
-        {/* Loans */}
+        {/* Loans — Global List */}
         <Route
           path="/loans"
           element={
@@ -157,11 +175,12 @@ function App() {
           }
         />
 
+        {/* Loan Detail — Lead Specific */}
         <Route
           path="/loans/:leadId"
           element={
             <ProtectedRoute>
-              <Loan />
+              <LoanDetail />
             </ProtectedRoute>
           }
         />
